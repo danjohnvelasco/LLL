@@ -1,0 +1,68 @@
+#################################
+# COMMON SETTINGS
+#################################
+data_condition: C5
+seed: 2026
+output_root: experiments
+logging:
+  wandb:
+      project: crosslingual_knowledge_extraction
+  pretrain:
+    iteration_step_info_interval: 100
+tokenizer: "tokenizers/Meta-Llama-3-8B"
+attn_implementation: "kernels-community/flash-attn2"
+
+#################################
+# PRETRAINING SETTINGS
+#################################
+pretrain:
+  steps: 80000
+  world_size: 1 # number of GPUs
+  pretrain_mode: mixed
+  qa_ratio: 0.6       
+
+  model: # based on LlamaConfig but I downsized it to around GPT2-small size (~125M parameters)
+      vocab_size: 128256 # I loaded Meta-Llama-3-8B tokenizer then did len(tokenizer)
+      hidden_size: 768
+      intermediate_size: 2048
+      num_hidden_layers: 12
+      num_attention_heads: 12
+      num_key_value_heads: 12
+      max_position_embeddings: 512 
+      tie_word_embeddings: false
+      initializer_range: 0.02
+      rms_norm_eps: 1.0e-05
+      rope_scaling: null
+      bos_token_id: 128000 # I copied this from the config of official Meta-Llama-3-8B
+      eos_token_id: 128001 # I copied this from the config of official Meta-Llama-3-8B
+
+  optim: # temporarily dump optim config used by Zeyuan Allen-Zhu
+    lr: 1.0e-3
+    lr_warmup_steps: 1000
+    lr_min_ratio: 0.1
+    weight_decay: 0.1
+    eps: 1.0e-6
+    gradient_accumulation_steps: 8
+    clip_grad: 1.0
+
+  checkpoint:
+    directory: "to_be_generated"
+    max_interval_checkpoints: 10
+
+  train:
+    train_path: "data_generation/biographies_multi5_permute_lang_en-tl_C5.jsonl"
+    qa_train_path: "data_generation/persons_all_qa_train.jsonl"
+    sequence_length: 512
+    batch_size: 12
+
+  bio_evaluation:
+    validation_path: "data_generation/biographies_multi5_permute_lang_en-tl.jsonl"
+    max_length: 512
+    batch_size: 12
+
+  evaluation:
+    validation_path: "data_generation/persons_all_qa_test.jsonl"
+    batch_size: 256
+    num_beams: 4
+    max_new_tokens: 10
+    validation_data_percentage: 100

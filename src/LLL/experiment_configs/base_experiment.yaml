@@ -1,0 +1,104 @@
+#################################
+# COMMON SETTINGS
+#################################
+data_condition: en-reproduction
+seed: 2026
+output_root: experiments
+logging:
+  wandb:
+      project: knowledge_extraction
+  pretrain:
+    iteration_step_info_interval: 100
+  finetune:
+    iteration_step_info_interval: 50
+tokenizer: "tokenizers/Meta-Llama-3-8B"
+attn_implementation: "kernels-community/flash-attn2"
+
+#################################
+# PRETRAINING SETTINGS
+#################################
+pretrain:
+  steps: 80000
+  world_size: 1 # number of GPUs
+
+  model: # based on LlamaConfig but I downsized it to around GPT2-small size (~125M parameters)
+      vocab_size: 128256 # I loaded Meta-Llama-3-8B tokenizer then did len(tokenizer)
+      hidden_size: 768
+      intermediate_size: 2048
+      num_hidden_layers: 12
+      num_attention_heads: 12
+      num_key_value_heads: 12
+      max_position_embeddings: 512 
+      tie_word_embeddings: false
+      initializer_range: 0.02
+      rms_norm_eps: 1.0e-05
+      rope_scaling: null
+      bos_token_id: 128000 # I copied this from the config of official Meta-Llama-3-8B
+      eos_token_id: 128001 # I copied this from the config of official Meta-Llama-3-8B
+
+  optim: # temporarily dump optim config used by Zeyuan Allen-Zhu
+    lr: 1.0e-3
+    lr_warmup_steps: 1000
+    lr_min_ratio: 0.1
+    weight_decay: 0.1
+    eps: 1.0e-6
+    gradient_accumulation_steps: 8
+    clip_grad: 1.0
+
+  checkpoint:
+    directory: "to_be_generated"
+    max_interval_checkpoints: 10
+
+  train:
+    train_path: "datasets/en_biography_multi5_permute/train.jsonl"
+    sequence_length: 512
+    batch_size: 12
+
+  evaluation:
+    validation_path: "datasets/en_biography_multi5_permute/train.jsonl"
+    batch_size: 192
+    max_length: 512
+
+
+#################################
+# FINETUNING SETTINGS
+#################################
+finetune:
+  epochs: 30
+
+  checkpoint_id: 80000 # for now we use steps as the identifier, but later this can be a path or any unique identifier. for now, i use group name + steps to unqiuely and meaningfully identify a checkpoint
+
+  lora:
+    rank: 16
+    target_modules: [q_proj, v_proj, embed_tokens]
+    alpha: 8
+    embedding_rank: 128
+    embedding_alpha: 128
+    dropout: 0
+    bias: "none"
+
+  optim: # temporarily dump optim config used by Zeyuan Allen-Zhu
+    lr: 3.0e-4
+    lr_warmup_steps: 0 # retaining it here but paper does not use weight decay
+    min_lr: 3.0e-5
+    eps: 1.0e-6
+    weight_decay: 0.01 # match paper finetuning settings
+
+  checkpoint:
+    directory: "to_be_generated"
+
+  train:
+    qa_train_path: "person_qa_train.jsonl"
+    processed_path: "datasets/person_qa_train"
+    sequence_length: 512
+    batch_size: 192
+  
+  evaluation:
+    validation_path: "person_qa_test.jsonl"
+    test_path: "person_qa_test.jsonl"
+    processed_path: "datasets/person_qa_test"
+    batch_size: 256
+    num_beams: 4
+    max_new_tokens: 10
+    validation_data_percentage: 10
+    test_data_percentage: 100

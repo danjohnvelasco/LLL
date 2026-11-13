@@ -1,0 +1,100 @@
+Software Developer
+Accountant
+Teacher
+Nurse
+Lawyer
+Engineer
+Doctor
+Manager
+Salesperson
+Chef
+Writer
+Dentist
+Pharmacist
+Architect
+Electrician
+Plumber
+Mechanic
+Carpenter
+Painter
+Landscaper
+Receptionist
+Secretary
+Administrative Assistant
+Customer Service Representative
+Cashier
+Waiter/Waitress
+Bartender
+Barista
+Retail Associate
+Stocker
+Security Guard
+Police Officer
+Firefighter
+Paramedic
+Pilot
+Flight Attendant
+Travel Agent
+Tour Guide
+Translator
+Interpreter
+Journalist
+Photographer
+Videographer
+Editor
+Graphic Designer
+Web Designer
+Animator
+Game Developer
+Musician
+Singer
+Actor
+Dancer
+Comedian
+Artist
+Author
+Poet
+Librarian
+Bookstore Clerk
+Museum Curator
+Historian
+Archaeologist
+Anthropologist
+Geologist
+Biologist
+Chemist
+Physicist
+Astronomer
+Meteorologist
+Environmental Scientist
+Marine Biologist
+Zoologist
+Botanist
+Veterinarian
+Veterinary Technician
+Animal Trainer
+Dog Walker
+Pet Sitter
+Groomer
+Farmer
+Rancher
+Gardener
+Florist
+Beekeeper
+Baker
+Butcher
+Caterer
+Dietitian
+Nutritionist
+Personal Trainer
+Fitness Instructor
+Yoga Teacher
+Martial Arts Instructor
+Coach
+Athlete
+Referee
+Sports Reporter
+Sports Agent
+Sports Medicine Physician
+Physical Therapist
+Occupational Therapist

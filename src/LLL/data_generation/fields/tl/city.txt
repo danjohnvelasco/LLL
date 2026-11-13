@@ -1,0 +1,200 @@
+Manila, MM
+Quezon City, MM
+Makati, MM
+Taguig, MM
+Pasig, MM
+Mandaluyong, MM
+Marikina, MM
+Pasay, MM
+Parañaque, MM
+Las Piñas, MM
+Muntinlupa, MM
+Caloocan, MM
+Malabon, MM
+Navotas, MM
+Valenzuela, MM
+San Juan, MM
+Baguio, BN
+Laoag, IN
+Batac, IN
+Vigan, IS
+Candon, IS
+San Fernando, LU
+Dagupan, PN
+Urdaneta, PN
+Alaminos, PN
+Tuguegarao, CG
+Ilagan, IB
+Cauayan, IB
+Santiago, IB
+Angeles, PM
+San Fernando, PM
+Mabalacat, PM
+Olongapo, ZM
+Balanga, BA
+Tarlac City, TR
+Cabanatuan, NE
+Gapan, NE
+Malolos, BL
+Meycauayan, BL
+San Jose del Monte, BL
+Antipolo, RZ
+Bacoor, CV
+Dasmariñas, CV
+Tagaytay, CV
+Calamba, LG
+Santa Rosa, LG
+Lipa, BT
+Batangas City, BT
+Naga, CS
+Puerto Princesa, PL
+Cebu City, CB
+Mandaue, CB
+Lapu-Lapu, CB
+Talisay, CB
+Carcar, CB
+Danao, CB
+Toledo, CB
+Bogo, CB
+Naga, CB
+Tagbilaran, BH
+Dumaguete, NR
+Bais, NR
+Bayawan, NR
+Canlaon, NR
+Tanjay, NR
+Bacolod, NC
+Silay, NC
+Talisay, NC
+Victorias, NC
+Bago, NC
+Iloilo City, IL
+Roxas City, CP
+Tacloban, LY
+Ormoc, LY
+Calbayog, SM
+Davao City, DS
+Digos, DS
+Tagum, DN
+Panabo, DN
+Samal, DN
+Mati, DO
+General Santos, SC
+Koronadal, SC
+Tacurong, SK
+Kidapawan, CT
+Cotabato City, MN
+Cagayan de Oro, MR
+Gingoog, MR
+El Salvador, MR
+Iligan, LN
+Marawi, LS
+Malaybalay, BK
+Valencia, BK
+Ozamiz, MC
+Oroquieta, MC
+Dipolog, ZN
+Dapitan, ZN
+Pagadian, ZS
+Zamboanga City, ZP
+Butuan, AN
+Adams, IN
+Bacarra, IN
+Badoc, IN
+Bangui, IN
+Burgos, IN
+Currimao, IN
+Dingras, IN
+Paoay, IN
+Pagudpud, IN
+Sarrat, IN
+Agno, PN
+Anda, PN
+Bani, PN
+Bolinao, PN
+Calasiao, PN
+Lingayen, PN
+Mangaldan, PN
+Manaoag, PN
+Sual, PN
+Urbiztondo, PN
+Angat, BL
+Balagtas, BL
+Baliwag, BL
+Bocaue, BL
+Bustos, BL
+Calumpit, BL
+Guiguinto, BL
+Hagonoy, BL
+Paombong, BL
+Pulilan, BL
+Alfonso, CV
+Amadeo, CV
+Carmona, CV
+General Emilio Aguinaldo, CV
+Indang, CV
+Magallanes, CV
+Maragondon, CV
+Mendez, CV
+Naic, CV
+Silang, CV
+Bay, LG
+Calauan, LG
+Cavinti, LG
+Liliw, LG
+Los Baños, LG
+Luisiana, LG
+Lumban, LG
+Majayjay, LG
+Pagsanjan, LG
+Paete, LG
+Agoncillo, BT
+Balayan, BT
+Calatagan, BT
+Cuenca, BT
+Laiya, BT
+Lemery, BT
+Lobo, BT
+Mabini, BT
+Nasugbu, BT
+Taal, BT
+Alcoy, CB
+Alegria, CB
+Argao, CB
+Badian, CB
+Bantayan, CB
+Boljoon, CB
+Dalaguete, CB
+Daanbantayan, CB
+Moalboal, CB
+Oslob, CB
+Alburquerque, BH
+Anda, BH
+Baclayon, BH
+Balilihan, BH
+Bilar, BH
+Carmen, BH
+Dauis, BH
+Jagna, BH
+Loboc, BH
+Panglao, BH
+Abuyog, LY
+Alangalang, LY
+Barugo, LY
+Burauen, LY
+Carigara, LY
+Dagami, LY
+Dulag, LY
+Palo, LY
+Tanauan, LY
+Tolosa, LY
+Baungon, BK
+Cabanglasan, BK
+Damulog, BK
+Dangcagan, BK
+Don Carlos, BK
+Impasugong, BK
+Kadingilan, BK
+Libona, BK
+Manolo Fortich, BK
+Talakag, BK

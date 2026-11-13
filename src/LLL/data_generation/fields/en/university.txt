@@ -1,0 +1,150 @@
+Harvard University
+Massachusetts Institute of Technology
+Stanford University
+Princeton University
+Columbia University
+University of Chicago
+University of Pennsylvania
+Yale University
+California Institute of Technology
+University of California, Berkeley
+Cornell University
+University of Michigan, Ann Arbor
+Johns Hopkins University
+Northwestern University
+University of California, Los Angeles
+Duke University
+University of Illinois at Urbana - Champaign
+University of Washington - Seattle
+University of Wisconsin - Madison
+New York University
+University of Texas at Austin
+University of California, San Diego
+University of California, San Francisco
+University of North Carolina at Chapel Hill
+Dartmouth College
+University of Minnesota - Twin Cities
+Washington University in St. Louis
+Rockefeller University
+Rutgers University - New Brunswick
+University of Southern California
+University of California, Davis
+Vanderbilt University
+Pennsylvania State University
+Ohio State University
+Purdue University
+University of Texas Southwestern Medical Center
+Brown University
+University of Colorado Boulder
+University of Virginia
+University of Pittsburgh
+Texas A&M University, College Station
+University of Maryland, College Park
+Georgia Institute of Technology
+University of California, Irvine
+University of Rochester
+Carnegie Mellon University
+University of Florida
+University of Arizona
+Boston University
+University of California, Santa Barbara
+University of Texas MD Anderson Cancer Center
+Indiana University Bloomington
+University of Utah
+Emory University
+Baylor College of Medicine
+Case Western Reserve University
+Tufts University
+University of Iowa
+Michigan State University
+Rice University
+University of Colorado Anschutz Medical Campus
+University of Massachusetts Amherst
+Iowa State University
+University of Notre Dame
+Icahn School of Medicine at Mount Sinai
+University of Alabama at Birmingham
+Arizona State University
+University of Kansas
+North Carolina State University
+University of Connecticut
+Stony Brook University
+Brandeis University
+University of Georgia
+Yeshiva University
+The Scripps Research Institute
+University of Illinois at Chicago
+University of Missouri - Columbia
+University of Miami
+Georgetown University
+University of Cincinnati
+Wake Forest University
+University of California, Riverside
+University of Texas Health Science Center at Houston
+University of Tennessee, Knoxville
+Virginia Commonwealth University
+Colorado State University
+University of Houston
+Oregon Health & Science University
+Oregon State University
+Virginia Tech
+Florida State University
+University of Massachusetts Medical School
+University of California, Santa Cruz
+University of Maryland, Baltimore
+University at Buffalo
+University of South Florida
+Wayne State University
+University of Delaware
+University of Kentucky
+Louisiana State University
+University of New Mexico
+University of Nebraska - Lincoln
+Washington State University
+George Washington University
+Southern Methodist University
+Northeastern University
+University of South Carolina - Columbia
+City College of New York
+Temple University
+Albert Einstein College of Medicine
+Drexel University
+University of Oregon
+Medical University of South Carolina
+University of Oklahoma, Norman
+University of Texas at Dallas
+University at Albany, SUNY
+Amherst College
+Indiana University - Purdue University Indianapolis
+Texas Tech University
+Thomas Jefferson University
+Kansas State University
+University of Mississippi
+Tulane University
+Saint Louis University
+University of Texas Health Science Center at San Antonio
+Medical College of Wisconsin
+University of Colorado Denver
+University of Vermont
+University of Alabama - Tuscaloosa
+Syracuse University
+University of Central Florida
+University of Louisville
+Florida International University
+George Mason University
+Oklahoma State University
+West Virginia University
+Baylor University
+Lehigh University
+University of Hawaii at Manoa
+Rush University
+University of Tennessee Health Science Center
+Swarthmore College
+Boston College
+Colorado School of Mines
+Georgia State University
+University of Arkansas - Fayetteville
+Rensselaer Polytechnic Institute
+Clemson University
+Mayo Clinic College of Medicine and Science
+San Diego State University
