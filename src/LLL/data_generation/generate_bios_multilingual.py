@@ -133,7 +133,7 @@ if __name__ == "__main__":
     biographies = []
 
     # generate
-    with open("persons_all.jsonl", "r", encoding="utf-8") as f:
+    with open("new_persons_all.jsonl", "r", encoding="utf-8") as f:
         persons = [json.loads(line) for line in f]
         total_paragraphs = len(persons) * N_MULTIPLICITY
 
@@ -146,6 +146,6 @@ if __name__ == "__main__":
 
     # write list to file as jsonlines
     lang_str = '-'.join(LANGUAGES)
-    with open(f"biographies_multi{N_MULTIPLICITY}_permute_lang_{lang_str}.jsonl", "w", encoding="utf-8") as f:
+    with open(f"new_biographies_multi{N_MULTIPLICITY}_permute_lang_{lang_str}.jsonl", "w", encoding="utf-8") as f:
         for b in biographies:
             f.write(json.dumps(b) + "\n")

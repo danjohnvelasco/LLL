@@ -77,7 +77,7 @@ if __name__ == "__main__":
     person_qas = []
 
     # generate
-    with open("persons_all.jsonl", "r", encoding="utf-8") as f:
+    with open("new_persons_all.jsonl", "r", encoding="utf-8") as f:
         persons = [json.loads(line) for line in f]
         total_persons = len(persons) 
         
@@ -94,8 +94,8 @@ if __name__ == "__main__":
     assert train_ids.isdisjoint(test_ids)
 
     # write list to file as jsonlines, separate train and test set
-    with open("persons_all_qa_train.jsonl", "w", encoding="utf-8") as f_train, \
-        open("persons_all_qa_test.jsonl", "w", encoding="utf-8") as f_test:
+    with open("new_persons_all_qa_train.jsonl", "w", encoding="utf-8") as f_train, \
+        open("new_persons_all_qa_test.jsonl", "w", encoding="utf-8") as f_test:
 
         for row in person_qas:
             if row["split"] == "train":

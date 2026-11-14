@@ -3,7 +3,7 @@ import numpy as np
 from config import config
 
 LANGUAGES = config["languages"]
-df = pd.read_json("persons.jsonl", lines=True)
+df = pd.read_json("new_persons.jsonl", lines=True)
 
 train = []
 test = []
@@ -35,6 +35,6 @@ test_df["split"] = "test"
 combined_df = pd.concat([train_df, test_df])
 
 # Save as JSONL
-train_df.to_json("persons_train.jsonl", orient="records", lines=True, force_ascii=False)
-test_df.to_json("persons_test.jsonl", orient="records", lines=True, force_ascii=False)
-combined_df.to_json("persons_all.jsonl", orient="records", lines=True, force_ascii=False)
+train_df.to_json("new_persons_train.jsonl", orient="records", lines=True, force_ascii=False)
+test_df.to_json("new_persons_test.jsonl", orient="records", lines=True, force_ascii=False)
+combined_df.to_json("new_persons_all.jsonl", orient="records", lines=True, force_ascii=False)
