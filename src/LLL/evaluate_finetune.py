@@ -7,6 +7,7 @@ import argparse
 from tqdm import tqdm
 import json
 from pathlib import Path
+import random
 
 # GLOBALS
 ATTRIBUTES = (
@@ -21,37 +22,118 @@ ATTRIBUTES = (
 padding_collator = None
 
 # FUNCTIONS
-def load_validation_dataset(validation_path, tokenizer, data_percentage):
-
+def load_validation_dataset(
+    validation_path,
+    tokenizer,
+    data_percentage,
+    sampling_seed,
+):
     def tokenize(batch):
-        # preprocess to QA format
-        prompts = [f"Question: {question} Answer:" for question in batch["question"]]
+        prompts = [
+            f"Question: {question} Answer:"
+            for question in batch["question"]
+        ]
 
-        return tokenizer(prompts, add_special_tokens=False)
+        return tokenizer(
+            prompts,
+            add_special_tokens=False,
+        )
 
+    # Load the complete file before selecting people.
     dataset = load_dataset(
-        "json", data_files=validation_path, split=f"train[:{data_percentage}%]"
+        "json",
+        data_files=validation_path,
+        split="train",
     )
+
+    if data_percentage < 100:
+        # Collect unique people separately for each native language.
+        person_ids_by_native_language = {}
+
+        for person_id, native_language in zip(
+            dataset["id"],
+            dataset["native_language"],
+        ):
+            person_ids_by_native_language.setdefault(
+                native_language,
+                set(),
+            ).add(person_id)
+
+        # Select a fixed percentage of people from each native language.
+        rng = random.Random(sampling_seed)
+        selected_person_ids = set()
+
+        for native_language, person_ids in sorted(
+            person_ids_by_native_language.items()
+        ):
+            person_ids = sorted(person_ids)
+
+            number_of_persons = max(
+                1,
+                round(
+                    len(person_ids)
+                    * data_percentage
+                    / 100
+                ),
+            )
+
+            selected_person_ids.update(
+                rng.sample(
+                    person_ids,
+                    number_of_persons,
+                )
+            )
+
+        # Keep every QA row belonging to the selected people.
+        selected_indices = [
+            index
+            for index, person_id in enumerate(dataset["id"])
+            if person_id in selected_person_ids
+        ]
+
+        dataset = dataset.select(selected_indices)
+
+        # Verify the number of selected people by native language.
+        selected_people = {
+            person_id: native_language
+            for person_id, native_language in zip(
+                dataset["id"],
+                dataset["native_language"],
+            )
+        }
+
+        selected_counts = {}
+        for native_language in selected_people.values():
+            selected_counts[native_language] = (
+                selected_counts.get(native_language, 0) + 1
+            )
+
+        print(
+            "Selected people by native language:",
+            selected_counts,
+        )
 
     print(f"Validation/Test file: {validation_path}")
-    print(f"Data Percetnage: {data_percentage}%")
+    print(f"Data percentage: {data_percentage}%")
+    print(f"Sampling seed: {sampling_seed}")
     print(f"Examples (rows): {len(dataset)}")
 
-    # load cache if exists
+    # Include the sampling settings in the cache name.
     cache_path = (
         f"{validation_path}"
-        f".data_percentage{data_percentage}"
+        f".data_percentage-{data_percentage}"
+        f".sampling_seed-{sampling_seed}"
+        f".native_language_stratified"
         f".pretokenized"
     )
+
     if Path(cache_path).exists():
         print(f"Loading cached dataset from {cache_path}")
         return load_from_disk(cache_path)
 
-    # tokenize
     print("Tokenizing dataset")
     dataset = dataset.map(tokenize, batched=True)
 
-    # save for caching
     dataset.save_to_disk(cache_path)
     print(f"Cached at {cache_path}")
 
@@ -248,7 +330,8 @@ def run_qa_eval(model, tokenizer, config, split):
     dataset = load_validation_dataset(
         data_path,
         tokenizer,
-        evaluation_config["validation_data_percentage"]
+        evaluation_config["validation_data_percentage"],
+        sampling_seed=evaluation_config["evaluation_seed"],
     )
 
     return evaluate_model(

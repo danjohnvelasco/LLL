@@ -48,10 +48,10 @@ def generate_qa(person):
 
     # output format: {id, name, attribute, question, answer}
     for lang in LANGUAGES:
-        # for training persons, only generate native_language questions.
-        # SKIP non-native language questions for train people
-        if person["split"] == "train" and lang != person["native_language"]:
-            continue
+        # # for training persons, only generate native_language questions.
+        # # SKIP non-native language questions for train people
+        # if person["split"] == "train" and lang != person["native_language"]:
+        #     continue
 
         question_templates = QUESTION_TEMPLATES[lang]
 
@@ -88,17 +88,13 @@ if __name__ == "__main__":
                 pbar.update(1) # update progress bar
 
 
-    # sanity check to ensure train and test are truly disjoint
-    train_ids = {person["id"] for person in persons if person["split"] == "train"}
-    test_ids = {person["id"] for person in persons if person["split"] == "test"}
-    assert train_ids.isdisjoint(test_ids)
+    # # sanity check to ensure train and test are truly disjoint
+    # train_ids = {person["id"] for person in persons if person["split"] == "train"}
+    # test_ids = {person["id"] for person in persons if person["split"] == "test"}
+    # assert train_ids.isdisjoint(test_ids)
 
     # write list to file as jsonlines, separate train and test set
-    with open("new_persons_all_qa_train.jsonl", "w", encoding="utf-8") as f_train, \
-        open("new_persons_all_qa_test.jsonl", "w", encoding="utf-8") as f_test:
-
+    with open("new_persons_all_qa_all.jsonl", "w", encoding="utf-8") as f_all:
         for row in person_qas:
-            if row["split"] == "train":
-                f_train.write(json.dumps(row, ensure_ascii=False) + "\n")
-            elif row["split"] == "test":
-                f_test.write(json.dumps(row, ensure_ascii=False) + "\n")
+            # save to all
+            f_all.write(json.dumps(row, ensure_ascii=False) + "\n")

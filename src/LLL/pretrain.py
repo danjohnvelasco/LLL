@@ -154,10 +154,9 @@ def save_checkpoint(accelerator, model, config, completed_step):
 
 def evaluate_bio_checkpoint(accelerator, model, tokenizer, config, completed_step):
     if accelerator.is_main_process:
-        checkpoint_dir = (
-            Path(config["checkpoint"]["directory"])
-            / f"{config['name']}-step{completed_step:09d}"
-        )
+        bio_results_dir = Path(config["checkpoint"]["directory"]).parent / "bio_evaluation"
+        bio_results_dir.mkdir(parents=True, exist_ok=True)
+        result_path = bio_results_dir / f"step{completed_step:09d}.json"
 
         model.eval() # EVAL MODE
 
@@ -169,8 +168,6 @@ def evaluate_bio_checkpoint(accelerator, model, tokenizer, config, completed_ste
             )
 
         # write to json
-        result_path = checkpoint_dir / "bio_accuracy.json"
-
         with result_path.open("w", encoding="utf-8") as file:
             json.dump(results, file, indent=2)
 
@@ -192,96 +189,221 @@ def evaluate_bio_checkpoint(accelerator, model, tokenizer, config, completed_ste
 
     accelerator.wait_for_everyone()
 
-def evaluate_qa_checkpoint(accelerator, model, tokenizer, config, completed_step):
-    if config["pretrain_mode"] != "mixed":
-        return None
+def evaluate_qa_checkpoint(
+    accelerator,
+    model,
+    tokenizer,
+    config,
+    completed_step,
+    evaluation_jobs=None,
+    results_dir=None,
+    metric_prefix=None,
+    filename_prefix="",
+):
+    # default behavior: mixed-pretraining QA evaluation
+    if evaluation_jobs is None:
+        if config["pretrain_mode"] != "mixed":
+            return None
 
-    if accelerator.is_main_process:
-        checkpoint_dir = (
+        results_dir = (
             Path(config["checkpoint"]["directory"])
             / f"{config['name']}-step{completed_step:09d}"
         )
 
-        model.eval() # EVAL MODE
-
-        with accelerator.autocast():
-            train_results = evaluate_finetune.run_qa_eval(
-                accelerator.unwrap_model(model),
-                tokenizer,
-                config,
-                split="train"
-            )
-            val_results = evaluate_finetune.run_qa_eval(
-                accelerator.unwrap_model(model),
-                tokenizer,
-                config,
-                split="validation"
-            )
-
-        # organize results
-        results_by_split = {
-            "train": train_results,
-            "validation": val_results,
+        evaluation_jobs = {
+            "train": {
+                "config": config,
+                "split": "train",
+            },
+            "validation": {
+                "config": config,
+                "split": "validation",
+            },
         }
 
-        # write to json
-        for split, results in results_by_split.items():
-            result_path = checkpoint_dir / f"{split}.json"
+    if accelerator.is_main_process:
+        results_dir = Path(results_dir)
+        results_dir.mkdir(parents=True, exist_ok=True)
 
-            with result_path.open("w", encoding="utf-8") as file:
+        model.eval()  # EVAL MODE
+
+        # run evaluations
+        results_by_split = {}
+
+        with accelerator.autocast():
+            for split, evaluation_job in evaluation_jobs.items():
+                results_by_split[split] = (
+                    evaluate_finetune.run_qa_eval(
+                        accelerator.unwrap_model(model),
+                        tokenizer,
+                        evaluation_job["config"],
+                        split=evaluation_job["split"],
+                    )
+                )
+
+        # write results to json
+        for split, results in results_by_split.items():
+            result_path = (
+                results_dir
+                / f"{filename_prefix}{split}.json"
+            )
+
+            with result_path.open(
+                "w",
+                encoding="utf-8",
+            ) as file:
                 json.dump(results, file, indent=2)
 
-            print(f"QA {split} accuracy (step {completed_step}):")
+            print(
+                f"QA {split} accuracy "
+                f"(step {completed_step}):"
+            )
             print("======= overall")
-            print(json.dumps(results["em_acc_overall"], indent=2))
+            print(
+                json.dumps(
+                    results["em_acc_overall"],
+                    indent=2,
+                )
+            )
             print("======= by language")
-            print(json.dumps(results["em_acc_by_question_language"], indent=2))
+            print(
+                json.dumps(
+                    results[
+                        "em_acc_by_question_language"
+                    ],
+                    indent=2,
+                )
+            )
             print("======= by transfer")
-            print(json.dumps(results["em_acc_by_transfer"], indent=2))
+            print(
+                json.dumps(
+                    results["em_acc_by_transfer"],
+                    indent=2,
+                )
+            )
 
         # assemble metrics for logging
         metrics = {}
+
         for split, results in results_by_split.items():
+            if metric_prefix is None:
+                split_metric_prefix = split
+            else:
+                split_metric_prefix = (
+                    f"{metric_prefix}/{split}"
+                )
+
             # overall accuracy
-            for attribute, accuracy in results["em_acc_overall"].items():
+            for attribute, accuracy in (
+                results["em_acc_overall"].items()
+            ):
                 if accuracy is None:
                     continue
 
-                metric_name = f"{split}/em_acc_overall/{attribute}"
+                metric_name = (
+                    f"{split_metric_prefix}"
+                    f"/em_acc_overall/{attribute}"
+                )
                 metrics[metric_name] = accuracy
 
             # language-specific accuracy
-            for lang, accuracies in results["em_acc_by_question_language"].items():
+            for lang, accuracies in results[
+                "em_acc_by_question_language"
+            ].items():
                 for attribute, accuracy in accuracies.items():
                     if accuracy is None:
                         continue
 
-                    metric_name = f"{split}/em_acc_by_question_language/{lang}/{attribute}"
+                    metric_name = (
+                        f"{split_metric_prefix}"
+                        f"/em_acc_by_question_language"
+                        f"/{lang}/{attribute}"
+                    )
                     metrics[metric_name] = accuracy
 
             # native vs non-native question accuracy
-            for group, accuracies in results["em_acc_by_transfer"].items():
+            for group, accuracies in results[
+                "em_acc_by_transfer"
+            ].items():
                 for attribute, accuracy in accuracies.items():
                     if accuracy is None:
                         continue
 
-                    metric_name = f"{split}/em_acc_by_transfer/{group}/{attribute}"
+                    metric_name = (
+                        f"{split_metric_prefix}"
+                        f"/em_acc_by_transfer"
+                        f"/{group}/{attribute}"
+                    )
                     metrics[metric_name] = accuracy
 
         # log to wandb
-        accelerator.log(metrics, step=completed_step)
+        accelerator.log(
+            metrics,
+            step=completed_step,
+        )
 
-        tokenizer.padding_side = "right" # return it to right padding for training (eval script mess with it by setting it to "left" but I cant cleanly return it to "right" there so I'll do this here for now)
-        model.train() # return to TRAIN MODE
+        # return to training settings
+        tokenizer.padding_side = "right"
+        model.train()
 
     accelerator.wait_for_everyone()
+
+def evaluate_cpt_qa(
+    accelerator,
+    model,
+    tokenizer,
+    config,
+    completed_step,
+    phase,
+):
+    evaluation_config = config["evaluation"]
+
+    results_dir = (
+        Path(config["checkpoint"]["directory"]).parent
+        / "cpt_qa"
+    )
+
+    evaluation_jobs = {}
+
+    for cohort in ["old", "new"]:
+        cohort_config = {
+            **config,
+            "evaluation": {
+                **evaluation_config,
+                "validation_path": evaluation_config[
+                    f"cpt_{cohort}_person_qa_path"
+                ],
+                "validation_data_percentage": (
+                    evaluation_config[
+                        f"cpt_{cohort}_person_qa_percentage"
+                    ]
+                ),
+            },
+        }
+
+        evaluation_jobs[cohort] = {
+            "config": cohort_config,
+            "split": "validation",
+        }
+
+    evaluate_qa_checkpoint(
+        accelerator=accelerator,
+        model=model,
+        tokenizer=tokenizer,
+        config=config,
+        completed_step=completed_step,
+        evaluation_jobs=evaluation_jobs,
+        results_dir=results_dir,
+        metric_prefix=f"cpt_qa",
+        filename_prefix=f"{phase}_",
+    )
 
 
 def checkpoint_step(checkpoint_path):
     """
     Get -step_<number> string, and extract only the digits.
     """
-    match = re.search(r"-step_(\d+)$", checkpoint_path.name)
+    match = re.search(r"-step(\d+)$", checkpoint_path.name)
 
     if match is None:
         raise ValueError("checkpoint directory must end with '-step_<number>' e.g. llama_small-step_000000002")
@@ -320,7 +442,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--resume-from-checkpoint", type=Path)
+    parser.add_argument("--init-from-checkpoint", type=Path)
     args = parser.parse_args()
+    
 
     # load experiment config
     with open(args.config, encoding="utf-8") as file:
@@ -335,6 +459,12 @@ def main():
         "tokenizer": experiment_config["tokenizer"],
         "attn_implementation": experiment_config["attn_implementation"]
     }
+
+    # if CPT mode
+    is_cpt = (
+        args.init_from_checkpoint is not None
+        and config["pretrain_mode"] == "bio_only"
+    )
 
     experiment_name = generate_experiment_name(experiment_config)
     config["name"] = experiment_name # set experiment name
@@ -438,8 +568,15 @@ def main():
     )
 
     # instantiate model from scratch
-    model = LlamaForCausalLM(LlamaConfig(**config["model"]))
-    model.set_attn_implementation(config["attn_implementation"]) # turn on flashattention 2!
+    if args.init_from_checkpoint is not None:
+        model = LlamaForCausalLM.from_pretrained(
+            args.init_from_checkpoint,
+            local_files_only=True,
+            attn_implementation=config["attn_implementation"],
+        )
+    else:
+        model = LlamaForCausalLM(LlamaConfig(**config["model"]))
+        model.set_attn_implementation(config["attn_implementation"]) # turn on flashattention 2!
 
     # instantiate optimizer
     optimizer = torch.optim.AdamW(
@@ -450,16 +587,18 @@ def main():
     )
 
     # setup learning rate scheduler
-    # lr_scheduler = warmup_stable_schedule(
-    #     optimizer,
-    #     config["optim"]["lr_warmup_steps"],
-    # )
-    lr_scheduler = warmup_cosine_schedule(
-        optimizer,
-        config["optim"]["lr_warmup_steps"],
-        config["steps"],
-        config["optim"]["lr_min_ratio"],
-    )
+    if is_cpt:
+        lr_scheduler = warmup_stable_schedule(
+            optimizer,
+            config["optim"]["lr_warmup_steps"],
+        )
+    else:
+        lr_scheduler = warmup_cosine_schedule(
+            optimizer,
+            config["optim"]["lr_warmup_steps"],
+            config["steps"],
+            config["optim"]["lr_min_ratio"],
+        )
 
     # make this pytorch objects accelerator compatible
     model, optimizer, train_dataloader = accelerator.prepare(
@@ -510,6 +649,17 @@ def main():
     accumulated_loss = torch.zeros((), device=accelerator.device)
     optimizer.zero_grad(set_to_none=True) # ensure zero grad, redundant but just to be safe
 
+
+    if is_cpt:
+        evaluate_cpt_qa(
+            accelerator=accelerator,
+            model=model,
+            tokenizer=tokenizer,
+            config=config,
+            completed_step=0,
+            phase="before",
+        )
+
     while completed_step < total_steps:
         batch = next(train_iterator)
 
@@ -547,9 +697,29 @@ def main():
 
         # checkpointing
         if completed_step in interval_checkpoint_steps:
-            save_checkpoint(accelerator, model, config, completed_step)
-            evaluate_bio_checkpoint(accelerator, model, tokenizer, config, completed_step)
-            evaluate_qa_checkpoint(accelerator, model, tokenizer, config, completed_step)
+            if is_cpt:
+                # Evaluate final new-person biography recall.
+                evaluate_bio_checkpoint(
+                    accelerator,
+                    model,
+                    tokenizer,
+                    config,
+                    completed_step,
+                )
+
+                # Evaluate old-person and new-person QA after CPT.
+                evaluate_cpt_qa(
+                    accelerator=accelerator,
+                    model=model,
+                    tokenizer=tokenizer,
+                    config=config,
+                    completed_step=completed_step,
+                    phase="during",
+                )
+            else: # if pretrain from scratch
+                save_checkpoint(accelerator, model, config, completed_step)
+                evaluate_bio_checkpoint(accelerator, model, tokenizer, config, completed_step)
+                evaluate_qa_checkpoint(accelerator, model, tokenizer, config, completed_step)
 
         # logging
         is_first_step = completed_step == 1
@@ -570,9 +740,34 @@ def main():
                 print(f"step {completed_step:02d} | current_lr {current_lr:.3e} | loss {loss_value:.4f} | elapsed {time.time() - start:.2f}")
 
     # Save final model
-    save_checkpoint(accelerator, model, config, total_steps)
-    evaluate_bio_checkpoint(accelerator, model, tokenizer, config, total_steps)
-    evaluate_qa_checkpoint(accelerator, model, tokenizer, config, total_steps)
+    if is_cpt:
+        # Evaluate final new-person biography recall.
+        evaluate_bio_checkpoint(
+            accelerator,
+            model,
+            tokenizer,
+            config,
+            total_steps,
+        )
+
+        # Evaluate old-person and new-person QA after CPT.
+        evaluate_cpt_qa(
+            accelerator=accelerator,
+            model=model,
+            tokenizer=tokenizer,
+            config=config,
+            completed_step=total_steps,
+            phase="after",
+        )
+    else: # if pretrain from scratch
+        save_checkpoint(accelerator, model, config, total_steps)
+        evaluate_bio_checkpoint(
+            accelerator, model, tokenizer, config, total_steps,
+        )
+        evaluate_qa_checkpoint(
+            accelerator, model, tokenizer, config, total_steps,
+        )
+
 
     # explicitly close experiment trackers (wandb)
     accelerator.end_training()
