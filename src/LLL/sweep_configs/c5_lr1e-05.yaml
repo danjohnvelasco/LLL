@@ -1,0 +1,60 @@
+data_condition: C5-SEQUENTIAL-CPT
+seed: 2026
+output_root: experiments
+logging:
+  wandb:
+    project: LLL_1000
+  pretrain:
+    iteration_step_info_interval: 1
+tokenizer: tokenizers/Meta-Llama-3-8B
+attn_implementation: kernels-community/flash-attn2
+sequential:
+  num_tasks: 10
+  persons_per_task: 100
+  multiplicity: 5
+  epochs_per_task: 1
+  train_paths:
+    T1: data_generation/new_biographies_multi5_permute_lang_en-tl_C1_T1.jsonl
+    T2: data_generation/new_biographies_multi5_permute_lang_en-tl_C1_T2.jsonl
+    T3: data_generation/new_biographies_multi5_permute_lang_en-tl_C1_T3.jsonl
+    T4: data_generation/new_biographies_multi5_permute_lang_en-tl_C1_T4.jsonl
+    T5: data_generation/new_biographies_multi5_permute_lang_en-tl_C1_T5.jsonl
+    T6: data_generation/new_biographies_multi5_permute_lang_en-tl_C1_T6.jsonl
+    T7: data_generation/new_biographies_multi5_permute_lang_en-tl_C1_T7.jsonl
+    T8: data_generation/new_biographies_multi5_permute_lang_en-tl_C1_T8.jsonl
+    T9: data_generation/new_biographies_multi5_permute_lang_en-tl_C1_T9.jsonl
+    T10: data_generation/new_biographies_multi5_permute_lang_en-tl_C1_T10.jsonl
+  qa_paths:
+    T1: data_generation/new_persons_all_qa_all_T1.jsonl
+    T2: data_generation/new_persons_all_qa_all_T2.jsonl
+    T3: data_generation/new_persons_all_qa_all_T3.jsonl
+    T4: data_generation/new_persons_all_qa_all_T4.jsonl
+    T5: data_generation/new_persons_all_qa_all_T5.jsonl
+    T6: data_generation/new_persons_all_qa_all_T6.jsonl
+    T7: data_generation/new_persons_all_qa_all_T7.jsonl
+    T8: data_generation/new_persons_all_qa_all_T8.jsonl
+    T9: data_generation/new_persons_all_qa_all_T9.jsonl
+    T10: data_generation/new_persons_all_qa_all_T10.jsonl
+pretrain:
+  steps: 1
+  world_size: 1
+  pretrain_mode: bio_only
+  optim:
+    lr: 1.0e-05
+    weight_decay: 0.1
+    eps: 1.0e-06
+    gradient_accumulation_steps: 1
+    clip_grad: 1.0
+  checkpoint:
+    directory: to_be_generated
+    max_interval_checkpoints: 0
+  train:
+    sequence_length: 512
+    batch_size: 12
+  evaluation:
+    batch_size: 512
+    num_beams: 4
+    max_new_tokens: 10
+    evaluation_seed: 1999
+    validation_path: data_generation/new_persons_all_qa_all.jsonl
+    validation_data_percentage: 100

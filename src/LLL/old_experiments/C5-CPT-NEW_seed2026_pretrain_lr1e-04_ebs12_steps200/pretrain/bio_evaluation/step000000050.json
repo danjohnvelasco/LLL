@@ -1,0 +1,20 @@
+{
+  "first_token": {
+    "birthcity": 0.996,
+    "birthday": 0.99,
+    "company_city": 0.982,
+    "university": 1.0,
+    "major": 0.998,
+    "company_name": 0.984,
+    "average": 0.9916666666666667
+  },
+  "whole_attribute": {
+    "birthcity": 0.996,
+    "birthday": 0.99,
+    "company_city": 0.982,
+    "university": 1.0,
+    "major": 0.998,
+    "company_name": 0.98,
+    "average": 0.991
+  }
+}

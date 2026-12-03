@@ -1,0 +1,7 @@
+{
+  "status": "completed",
+  "completed_through": "T10",
+  "num_tasks": 10,
+  "data_condition": "C5-SEQUENTIAL-CPT",
+  "learning_rate": 0.0001
+}

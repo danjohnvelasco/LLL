@@ -1,63 +1,76 @@
 #################################
 # COMMON SETTINGS
 #################################
-data_condition: C4-CPT-NEW
+data_condition: C1-SEQUENTIAL-CPT
 seed: 2026
 output_root: experiments
+
 logging:
   wandb:
-      project: LLL
+    project: LLL_1000
+
   pretrain:
     iteration_step_info_interval: 1
+
 tokenizer: "tokenizers/Meta-Llama-3-8B"
 attn_implementation: "kernels-community/flash-attn2"
+
+#################################
+# SEQUENTIAL PRETRAINING
+#################################
+sequential:
+  num_tasks: 10
+  persons_per_task: 100
+  multiplicity: 5
+  epochs_per_task: 1
+
+  train_paths:
+    T1: "data_generation/new_biographies_multi5_permute_lang_en-tl_C1_T1.jsonl"
+    T2: "data_generation/new_biographies_multi5_permute_lang_en-tl_C1_T2.jsonl"
+    T3: "data_generation/new_biographies_multi5_permute_lang_en-tl_C1_T3.jsonl"
+    T4: "data_generation/new_biographies_multi5_permute_lang_en-tl_C1_T4.jsonl"
+    T5: "data_generation/new_biographies_multi5_permute_lang_en-tl_C1_T5.jsonl"
+    T6: "data_generation/new_biographies_multi5_permute_lang_en-tl_C1_T6.jsonl"
+    T7: "data_generation/new_biographies_multi5_permute_lang_en-tl_C1_T7.jsonl"
+    T8: "data_generation/new_biographies_multi5_permute_lang_en-tl_C1_T8.jsonl"
+    T9: "data_generation/new_biographies_multi5_permute_lang_en-tl_C1_T9.jsonl"
+    T10: "data_generation/new_biographies_multi5_permute_lang_en-tl_C1_T10.jsonl"
+
+  qa_paths:
+    T1: "data_generation/new_persons_all_qa_all_T1.jsonl"
+    T2: "data_generation/new_persons_all_qa_all_T2.jsonl"
+    T3: "data_generation/new_persons_all_qa_all_T3.jsonl"
+    T4: "data_generation/new_persons_all_qa_all_T4.jsonl"
+    T5: "data_generation/new_persons_all_qa_all_T5.jsonl"
+    T6: "data_generation/new_persons_all_qa_all_T6.jsonl"
+    T7: "data_generation/new_persons_all_qa_all_T7.jsonl"
+    T8: "data_generation/new_persons_all_qa_all_T8.jsonl"
+    T9: "data_generation/new_persons_all_qa_all_T9.jsonl"
+    T10: "data_generation/new_persons_all_qa_all_T10.jsonl"
 
 #################################
 # PRETRAINING SETTINGS
 #################################
 pretrain:
-  steps: 200
-  world_size: 1 # number of GPUs
+  steps: 1
+  world_size: 1
   pretrain_mode: bio_only
-  qa_ratio: 0     
 
-  model: # based on LlamaConfig but I downsized it to around GPT2-small size (~125M parameters)
-      vocab_size: 128256 # I loaded Meta-Llama-3-8B tokenizer then did len(tokenizer)
-      hidden_size: 768
-      intermediate_size: 2048
-      num_hidden_layers: 12
-      num_attention_heads: 12
-      num_key_value_heads: 12
-      max_position_embeddings: 512 
-      tie_word_embeddings: false
-      initializer_range: 0.02
-      rms_norm_eps: 1.0e-05
-      rope_scaling: null
-      bos_token_id: 128000 # I copied this from the config of official Meta-Llama-3-8B
-      eos_token_id: 128001 # I copied this from the config of official Meta-Llama-3-8B
-
-  optim: # temporarily dump optim config used by Zeyuan Allen-Zhu
+  optim:
     lr: 1.0e-4
-    lr_warmup_steps: 50
-    lr_min_ratio: 0.1
     weight_decay: 0.1
     eps: 1.0e-6
     gradient_accumulation_steps: 1
     clip_grad: 1.0
 
+  # Retained because the current experiment-directory and evaluation
+  # utilities reference this section. No model checkpoint is saved.
   checkpoint:
     directory: "to_be_generated"
-    max_interval_checkpoints: 3
+    max_interval_checkpoints: 0
 
   train:
-    train_path: "data_generation/new_biographies_multi5_permute_lang_en-tl_C1.jsonl"
-    qa_train_path: "data_generation/persons_all_qa_train.jsonl"
     sequence_length: 512
-    batch_size: 12
-
-  bio_evaluation:
-    validation_path: "data_generation/new_biographies_multi5_permute_lang_en-tl.jsonl"
-    max_length: 512
     batch_size: 12
 
   evaluation:
@@ -66,11 +79,27 @@ pretrain:
     max_new_tokens: 10
     evaluation_seed: 1999
 
-    validation_path: "data_generation/persons_all_qa_test.jsonl"
+    validation_path: "data_generation/new_persons_all_qa_all.jsonl"
     validation_data_percentage: 100
 
-    cpt_new_person_qa_path: "data_generation/new_persons_all_qa_all.jsonl"
-    cpt_new_person_qa_percentage: 100
+#################################
+# SWEEP SETTINGS FOR SEQUENTIAL
+#################################
+sweep:
+  learning_rates:
+    - 1.0e-3
+    - 1.0e-4
+    - 1.0e-5
 
-    cpt_old_person_qa_path: "data_generation/pretrain_data/persons_all_qa_test.jsonl"
-    cpt_old_person_qa_percentage: 2
+  conditions:
+    C3:
+      data_condition: C3-SEQUENTIAL-CPT
+      init_from_checkpoint: "/workspace/nlp805/src/nlp805/experiments/C3_seed2026_pretrain_lr1e-03_ebs96_steps80000/pretrain/checkpoints/C3_seed2026_pretrain_lr1e-03_ebs96_steps80000-step000080000"
+
+    C4:
+      data_condition: C4-SEQUENTIAL-CPT
+      init_from_checkpoint: "/workspace/nlp805/src/nlp805/experiments/C4_seed2026_pretrain_lr1e-03_ebs96_steps80000/pretrain/checkpoints/C4_seed2026_pretrain_lr1e-03_ebs96_steps80000-step000080000"
+
+    C5:
+      data_condition: C5-SEQUENTIAL-CPT
+      init_from_checkpoint: "/workspace/nlp805/src/nlp805/experiments/C5_seed2026_pretrain_lr1e-03_ebs96_steps80000/pretrain/checkpoints/C5_seed2026_pretrain_lr1e-03_ebs96_steps80000-step000080000"

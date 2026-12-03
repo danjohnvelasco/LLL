@@ -1,193 +1,121 @@
-import re
 import argparse
 from pathlib import Path
-import random
-import time
 import torch
 import yaml
-from accelerate import Accelerator, DataLoaderConfiguration, skip_first_batches
+from accelerate import Accelerator, DataLoaderConfiguration
 from accelerate.utils import set_seed
 from datasets import load_dataset
-from torch.utils.data import DataLoader, IterableDataset
+from torch.utils.data import DataLoader, Dataset
 from transformers import (
     AutoTokenizer,
-    DataCollatorWithFlattening,
-    LlamaConfig,
+    DataCollatorForSeq2Seq,
     LlamaForCausalLM,
 )
 import json
 from experiment import generate_experiment_name, generate_experiment_directory, generate_run_name
-import math
 import evaluate_finetune
-import evaluate_pretrain
+import wandb
 
+def calculate_continual_curves(
+    matrix,
+    task_index,
+):
+    current_row = matrix[task_index][
+        : task_index + 1
+    ]
 
-flatten = DataCollatorWithFlattening(return_flash_attn_kwargs=True) # this makes it possible to do sequence packing that is compatible with flash attention
+    all_seen = (
+        sum(current_row) / len(current_row)
+    )
 
-class SequencePackedDataset(IterableDataset):
-    """
-    Sequence packing compatible for flashattention.
-    Keep packing documents in a list until you accumulate tokens equal desired maximum sequence length.
-    Any excess is truncated. So it is guaranteed that its combination is equal max seq len.
-    Then we output a ragged list of size (varying_number_of_documents, varying_document_length).
-    If it exhausted the dataset, reshuffle, then sample again.
-    This is a workaround to interface with DataCollatorWithFlattening. Explained further in collate_packs.
-    But we can use DataCollatorWithFlattening as-is and it will work with flashattention.
-    However, I won't be able to control total tokens seen in a batch. 
-    I want to guarantee the total tokens seen to keep experiments controlled and comparable.
-    Hence, I do it this way.
-    """
-    def __init__(self, path, tokenizer, sequence_length, seed, is_qa=False):
-        self.is_qa = is_qa
-        self.tokenizer = tokenizer
-        self.sequence_length = sequence_length
-        self.seed = seed
+    current_task = current_row[-1]
 
-        # load dataset, keep all in RAM since I know pretraining data will be very small
-        dataset = load_dataset(
-            "json", data_files=path, split="train", keep_in_memory=True
+    previous_tasks = None
+
+    if task_index > 0:
+        previous_values = current_row[:-1]
+        previous_tasks = (
+            sum(previous_values)
+            / len(previous_values)
         )
 
-        # tokenize whole dataset once
-        self.documents = dataset.map(
-            self.tokenize,
-            batched=True,
-            remove_columns=dataset.column_names,
+    return {
+        "all_seen": all_seen,
+        "current_task": current_task,
+        "previous_tasks": previous_tasks,
+    }
+
+
+def matrix_to_wandb_table(
+    matrix,
+    task_ids,
+    task_index,
+):
+    active_task_ids = task_ids[
+        : task_index + 1
+    ]
+
+    return wandb.Table(
+        columns=[
+            "after_task",
+            *active_task_ids,
+        ],
+        data=[
+            [
+                active_task_ids[row_index],
+                *matrix[row_index][
+                    : task_index + 1
+                ],
+            ]
+            for row_index in range(
+                task_index + 1
+            )
+        ],
+    )
+
+class BiographyDataset(Dataset):
+    def __init__(
+        self,
+        path,
+        tokenizer,
+        max_sequence_length,
+    ):
+        dataset = load_dataset(
+            "json",
+            data_files=path,
+            split="train",
             keep_in_memory=True,
         )
 
-    def tokenize(self, batch):
-        # tokenize w/o special tokens
-        if self.is_qa:
-            texts = [
-                f"Question: {q} Answer: {a}"
-                for q, a in zip(batch["question"], batch["answer"])
-            ]
-        else:
-            texts = batch["text"]
-
-        documents = self.tokenizer(texts, add_special_tokens=False)["input_ids"]
-
-        # add EOS
-        if self.tokenizer.eos_token_id is not None:
-            documents = [doc + [self.tokenizer.eos_token_id] for doc in documents]
-            
-        return {"input_ids": documents}
-
-    def __iter__(self):
-        rng = random.Random(self.seed)
-        indices = list(range(len(self.documents)))
-        pack = []
-        pack_length = 0
-
-        while True:
-            # reshuffle if dataset is exhausted
-            rng.shuffle(indices)
-
-            # pack documents to a list whose total combined tokens accumulate to sequence_length
-            for index in indices:
-                document = self.documents[index]["input_ids"]
-                tokens = document[: self.sequence_length - pack_length]
-                pack.append(tokens)
-                pack_length += len(tokens)
-
-                if pack_length == self.sequence_length:
-                    # output
-                    yield pack
-
-                    # reset to create new pack
-                    pack = []
-                    pack_length = 0
-
-
-class MixedPackedDataset(IterableDataset):
-    def __init__(self, bio_dataset, qa_dataset, qa_ratio, seed):
-        self.bio_dataset = bio_dataset
-        self.qa_dataset = qa_dataset
-        self.qa_ratio = qa_ratio
-        self.seed = seed
-
-    def __iter__(self):
-        rng = random.Random(self.seed)
-        bio_iter = iter(self.bio_dataset)
-        qa_iter = iter(self.qa_dataset)
-
-        while True:
-            if rng.random() < self.qa_ratio:
-                yield next(qa_iter)
-            else:
-                yield next(bio_iter)
-
-def collate_packs(packs):
-    """
-    This is a workaround for DataCollatorWithFlattening.
-    We have to follow the format that DataCollatorWithFlattening expects
-    which is [{doc_1}. {doc_2}, {doc_3}], then it flattens it into one sequence. Then it applies a block-diagonal attention mask on that sequence.
-    So to fit with their assumption, we go from 3D (batch_size, varying_number_of_documents, varying_document_length) -> 2D (total_number_of_documents, varying_document_length)
-    Then it is flattened to 1D with total tokens equal to (batch_size * sequence_length).
-    """
-    documents = [{"input_ids": doc} for pack in packs for doc in pack]
-    batch = flatten(documents)
-
-    return batch
-
-def save_checkpoint(accelerator, model, config, completed_step):
-    folder_name = f"{config['name']}-step{completed_step:09d}"
-    checkpoint_dir = (Path(config["checkpoint"]["directory"]) / folder_name)
-
-    # save model and optimizers states
-    accelerator.save_state(str(checkpoint_dir))
-
-    # save hugging face compatible model (can easily load with from_pretrained method because of relevant config.json for huggingface use. 
-    # Its a bit redundant because it overwrites the model from save_state, but I can't think of a better solution)
-    accelerator.unwrap_model(model).save_pretrained(
-        checkpoint_dir,
-        is_main_process=accelerator.is_main_process,
-        save_function=accelerator.save,
-        state_dict=accelerator.get_state_dict(model),
-    )
-
-    accelerator.wait_for_everyone()
-
-    if accelerator.is_main_process:
-        print(f"Saved checkpoint: {checkpoint_dir}")
-
-def evaluate_bio_checkpoint(accelerator, model, tokenizer, config, completed_step):
-    if accelerator.is_main_process:
-        bio_results_dir = Path(config["checkpoint"]["directory"]).parent / "bio_evaluation"
-        bio_results_dir.mkdir(parents=True, exist_ok=True)
-        result_path = bio_results_dir / f"step{completed_step:09d}.json"
-
-        model.eval() # EVAL MODE
-
-        with accelerator.autocast():
-            results = evaluate_pretrain.run_bio_eval(
-                accelerator.unwrap_model(model),
-                tokenizer,
-                config,
+        if len(dataset) == 0:
+            raise ValueError(
+                f"Biography dataset is empty: {path}"
             )
 
-        # write to json
-        with result_path.open("w", encoding="utf-8") as file:
-            json.dump(results, file, indent=2)
+        self.examples = []
 
-        print(f"BIO accuracy (step {completed_step}):")
-        print(json.dumps(results, indent=2))
+        for row in dataset:
+            # Reserve one position for EOS.
+            input_ids = tokenizer(
+                row["text"],
+                add_special_tokens=False,
+                truncation=True,
+                max_length=max_sequence_length - 1,
+            )["input_ids"]
 
-        # assemble metrics for logging
-        metrics = {}
-        for metric_type, accuracies in results.items():
-            for attribute, accuracy in accuracies.items():
-                metric_name = f"bio/{metric_type}/{attribute}"
-                metrics[metric_name] = accuracy
+            input_ids.append(tokenizer.eos_token_id)
 
-        # log to wandb
-        accelerator.log(metrics, step=completed_step)
+            self.examples.append({
+                "input_ids": input_ids,
+                "labels": input_ids.copy(),
+            })
 
-        tokenizer.padding_side = "right" # this is redundant but i'll keep this for now for peace of mind
-        model.train() # return to TRAIN MODE
+    def __len__(self):
+        return len(self.examples)
 
-    accelerator.wait_for_everyone()
+    def __getitem__(self, index):
+        return self.examples[index]
+
 
 def evaluate_qa_checkpoint(
     accelerator,
@@ -200,6 +128,9 @@ def evaluate_qa_checkpoint(
     metric_prefix=None,
     filename_prefix="",
 ):
+    results_by_split = None
+    metrics = None
+
     # default behavior: mixed-pretraining QA evaluation
     if evaluation_jobs is None:
         if config["pretrain_mode"] != "mixed":
@@ -336,101 +267,173 @@ def evaluate_qa_checkpoint(
                     )
                     metrics[metric_name] = accuracy
 
-        # log to wandb
-        accelerator.log(
-            metrics,
-            step=completed_step,
-        )
-
         # return to training settings
         tokenizer.padding_side = "right"
         model.train()
 
     accelerator.wait_for_everyone()
 
-def evaluate_cpt_qa(
+    return results_by_split, metrics
+
+def evaluate_sequential_qa(
     accelerator,
     model,
     tokenizer,
     config,
-    completed_step,
-    phase,
+    task_id,
+    task_index,
+    global_step,
+    experiment_dir,
 ):
     evaluation_config = config["evaluation"]
 
-    results_dir = (
-        Path(config["checkpoint"]["directory"]).parent
-        / "cpt_qa"
-    )
+    introduced_task_ids = [
+        f"T{task_number}"
+        for task_number in range(
+            1,
+            task_index + 2,
+        )
+    ]
 
     evaluation_jobs = {}
 
-    for cohort in ["old", "new"]:
+    for cohort_id in introduced_task_ids:
         cohort_config = {
             **config,
             "evaluation": {
                 **evaluation_config,
-                "validation_path": evaluation_config[
-                    f"cpt_{cohort}_person_qa_path"
-                ],
-                "validation_data_percentage": (
-                    evaluation_config[
-                        f"cpt_{cohort}_person_qa_percentage"
+                "validation_path": (
+                    config["sequential"]["qa_paths"][
+                        cohort_id
                     ]
                 ),
+                "validation_data_percentage": 100,
             },
         }
 
-        evaluation_jobs[cohort] = {
+        evaluation_jobs[cohort_id] = {
             "config": cohort_config,
             "split": "validation",
         }
 
-    evaluate_qa_checkpoint(
+    results_dir = (
+        Path(experiment_dir)
+        / "pretrain"
+        / "sequential_qa"
+        / f"after_{task_id}"
+    )
+
+    results, metrics = evaluate_qa_checkpoint(
         accelerator=accelerator,
         model=model,
         tokenizer=tokenizer,
         config=config,
-        completed_step=completed_step,
+        completed_step=global_step,
         evaluation_jobs=evaluation_jobs,
         results_dir=results_dir,
-        metric_prefix=f"cpt_qa",
-        filename_prefix=f"{phase}_",
+        metric_prefix=(
+            f"sequential_qa/after_{task_id}"
+        ),
     )
 
+    return results, metrics
 
-def warmup_stable_schedule(optimizer, warmup_steps):
-    """
-    Inspired by https://arxiv.org/abs/2603.16127
-    """
-    def lr_multiplier(step):
-        if warmup_steps == 0:
-            return 1.0
-        return min(1.0, step / warmup_steps)
+def extract_transfer_macro_accuracy(cohort_results, transfer_group):
+    transfer_results = cohort_results[
+        "em_acc_by_transfer"
+    ]
 
-    return torch.optim.lr_scheduler.LambdaLR(optimizer, lr_multiplier)
-
-def warmup_cosine_schedule(optimizer, warmup_steps, total_steps, min_lr_ratio):
-    def lr_multiplier(step):
-        if step < warmup_steps:
-            return step / warmup_steps
-
-        total_decay_steps = total_steps - warmup_steps
-        progress = min(1.0, (step - warmup_steps) / total_decay_steps)
-        decay_range = (1.0 - min_lr_ratio)
-
-        return min_lr_ratio + decay_range * 0.5 * (
-            1.0 + math.cos(math.pi * progress)
+    if transfer_group not in transfer_results:
+        raise KeyError(
+            f"Transfer group {transfer_group!r} "
+            f"not found. Available groups: "
+            f"{list(transfer_results)}"
         )
 
-    return torch.optim.lr_scheduler.LambdaLR(
-        optimizer, lr_multiplier
+    group_results = transfer_results[
+        transfer_group
+    ]
+
+    if "macro_average" not in group_results:
+        raise KeyError(
+            f"'macro_average' not found for "
+            f"transfer group {transfer_group!r}. "
+            f"Available metrics: "
+            f"{list(group_results)}"
+        )
+
+    accuracy = group_results["macro_average"]
+
+    if accuracy is None:
+        raise ValueError(
+            f"Macro-average accuracy is None for "
+            f"transfer group {transfer_group!r}."
+        )
+
+    return float(accuracy)
+
+
+def save_accuracy_matrices(
+    output_path,
+    config,
+    task_ids,
+    completed_task_id,
+    native_matrix,
+    cross_lingual_matrix,
+):
+    payload = {
+        "data_condition": config["data_condition"],
+        "learning_rate": config["optim"]["lr"],
+        "num_tasks": len(task_ids),
+        "persons_per_task": config["sequential"][
+            "persons_per_task"
+        ],
+        "epochs_per_task": config["sequential"][
+            "epochs_per_task"
+        ],
+        "optimizer_reset_per_task": True,
+        "cell_metric": (
+            "QA exact-match macro-average "
+            "across attributes"
+        ),
+        "row_definition": (
+            "Model state after completing task"
+        ),
+        "column_definition": (
+            "QA cohort introduced at task"
+        ),
+        "future_cell_value": None,
+        "completed_through": completed_task_id,
+        "rows": task_ids,
+        "columns": task_ids,
+        "native_matrix": native_matrix,
+        "cross_lingual_matrix": (
+            cross_lingual_matrix
+        ),
+    }
+
+    output_path = Path(output_path)
+    output_path.parent.mkdir(
+        parents=True,
+        exist_ok=True,
     )
+
+    temporary_path = output_path.with_suffix(
+        ".tmp"
+    )
+
+    with temporary_path.open(
+        "w",
+        encoding="utf-8",
+    ) as file:
+        json.dump(payload, file, indent=2)
+
+    temporary_path.replace(output_path)
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=Path, required=True)
-    parser.add_argument("--init-from-checkpoint", type=Path)
+    parser.add_argument("--init-from-checkpoint", type=Path, required=True)
     args = parser.parse_args()
     
 
@@ -445,10 +448,14 @@ def main():
     
     config = {
         **experiment_config[config_stage],
+        "sequential": experiment_config["sequential"],
+        "data_condition": experiment_config["data_condition"],
         "seed": experiment_config["seed"],
         "logging": experiment_config["logging"],
         "tokenizer": experiment_config["tokenizer"],
-        "attn_implementation": experiment_config["attn_implementation"]
+        "attn_implementation": experiment_config[
+            "attn_implementation"
+        ],
     }
 
     if config["pretrain_mode"] != "bio_only":
@@ -467,7 +474,6 @@ def main():
 
     print("Experiment:", config["name"])
     print("Experiment Directory:", experiment_dir)
-    print("Checkpoints Directory:", config["checkpoint"]["directory"])
     print("Seed:", config["seed"])
     print("Tokenizer:", config["tokenizer"])
 
@@ -476,7 +482,56 @@ def main():
 
     # get args
     gradient_accumulation_steps = config["optim"]["gradient_accumulation_steps"]
-    log_every = config["logging"][config_stage]["iteration_step_info_interval"]
+    num_tasks = config["sequential"]["num_tasks"]
+    task_ids = [
+        f"T{task_number}"
+        for task_number in range(
+            1,
+            num_tasks + 1,
+        )
+    ]
+
+    for task_id in task_ids:
+        train_path = Path(
+            config["sequential"]["train_paths"][task_id]
+        )
+        qa_path = Path(
+            config["sequential"]["qa_paths"][task_id]
+        )
+
+        if not train_path.is_file():
+            raise FileNotFoundError(
+                f"Missing {task_id} training file: "
+                f"{train_path}"
+            )
+
+        if not qa_path.is_file():
+            raise FileNotFoundError(
+                f"Missing {task_id} QA file: "
+                f"{qa_path}"
+            )
+
+    epochs_per_task = config["sequential"][
+        "epochs_per_task"
+    ]
+
+    native_matrix = [
+        [None for _ in range(num_tasks)]
+        for _ in range(num_tasks)
+    ]
+
+    cross_lingual_matrix = [
+        [None for _ in range(num_tasks)]
+        for _ in range(num_tasks)
+    ]
+
+    matrix_output_path = (
+        Path(experiment_dir)
+        / "pretrain"
+        / "sequential_qa"
+        / "accuracy_matrices.json"
+    )
+
 
     # prepare accelerate which supports single and multi-gpu mode
     accelerator = Accelerator(
@@ -517,50 +572,23 @@ def main():
 
     # load tokenizer
     tokenizer = AutoTokenizer.from_pretrained(config["tokenizer"], local_files_only=True)
-    tokenizer.pad_token = tokenizer.eos_token # padding only used for QA eval
+    tokenizer.pad_token = tokenizer.eos_token
+    tokenizer.padding_side = "right"
 
-    # load dataset
-    bio_dataset = SequencePackedDataset(
-        config["train"]["train_path"],
-        tokenizer,
-        config["train"]["sequence_length"],
-        config["seed"],
+    # data collator (correct padding for LM objective)
+    biography_collator = DataCollatorForSeq2Seq(
+        tokenizer=tokenizer,
+        padding=True,
+        label_pad_token_id=-100,
+        return_tensors="pt",
     )
 
-    pretrain_mode = config["pretrain_mode"]
-    if pretrain_mode == "bio_only":
-        train_dataset = bio_dataset
-    elif pretrain_mode == "mixed":
-        qa_dataset = SequencePackedDataset(
-            config["train"]["qa_train_path"],
-            tokenizer,
-            config["train"]["sequence_length"],
-            config["seed"],
-            is_qa=True,
-        )
-        train_dataset = MixedPackedDataset(
-            bio_dataset, qa_dataset,
-            config["qa_ratio"],
-            config["seed"],
-        )
-    else:
-        raise ValueError(f"Unknown pretrain_mode: {pretrain_mode}")
-
-    # instantiate dataloader
-    train_dataloader = DataLoader(
-        train_dataset,
-        batch_size=config["train"]["batch_size"],
-        collate_fn=collate_packs,
-        num_workers=0,
-    )
-
-    # instantiate model from scratch
+    # instantiate model from checkpoint
     model = LlamaForCausalLM.from_pretrained(
         args.init_from_checkpoint,
         local_files_only=True,
         attn_implementation=config["attn_implementation"],
     )
-   
 
     # instantiate optimizer
     optimizer = torch.optim.AdamW(
@@ -569,120 +597,344 @@ def main():
         weight_decay=config["optim"]["weight_decay"],
         eps=config["optim"]["eps"],
     )
-
-    # setup learning rate scheduler
-    if is_cpt:
-        lr_scheduler = warmup_stable_schedule(
-            optimizer,
-            config["optim"]["lr_warmup_steps"],
-        )
-    else:
-        lr_scheduler = warmup_cosine_schedule(
-            optimizer,
-            config["optim"]["lr_warmup_steps"],
-            config["steps"],
-            config["optim"]["lr_min_ratio"],
-        )
-
+   
     # make this pytorch objects accelerator compatible
-    model, optimizer, train_dataloader = accelerator.prepare(
-        model,
-        optimizer,
-        train_dataloader,
-    )
-    accelerator.register_for_checkpointing(lr_scheduler) # allow saving of lr_scheduler state via accelerator.save_state without wrapping it through accelerator.prepare which we are avoiding
+    model, optimizer = accelerator.prepare(model, optimizer)
 
-    # set steps
-    start_step = 0
+    global_step = 0
+
+    for task_index, task_id in enumerate(task_ids):
+        if task_index > 0:
+            # reset Adam optimizer state between sequential tasks.
+            optimizer.zero_grad(set_to_none=True)
+            optimizer.optimizer.state.clear()
+            
+            # this should be 0 if there are no existing states
+            assert len(optimizer.optimizer.state) == 0
         
-    total_steps = config["steps"]
 
-    if total_steps <= start_step:
-        raise ValueError(f"total_steps ({total_steps}) must be greater than start_step ({start_step})")
+        train_path = config["sequential"][
+            "train_paths"
+        ][task_id]
 
-    if accelerator.is_main_process:
-        print(f"Training steps: {start_step} -> {total_steps}")
-        print(f"Gradient accumulation steps: {gradient_accumulation_steps}")
-        print(f"Max interval checkpoints (excluding final model): {max_interval_checkpoints}")
-
-
-    # TRAIN
-    model.train()
-    start = time.time()
-    train_iterator = iter(train_dataloader)
-    completed_step = start_step
-
-    accumulated_loss = torch.zeros((), device=accelerator.device)
-    optimizer.zero_grad(set_to_none=True) # ensure zero grad, redundant but just to be safe
-
-
-    if is_cpt:
-        evaluate_cpt_qa(
-            accelerator=accelerator,
-            model=model,
+        # One dataset item is one biography.
+        train_dataset = BiographyDataset(
+            path=train_path,
             tokenizer=tokenizer,
-            config=config,
-            completed_step=0,
-            phase="before",
+            max_sequence_length=config["train"][
+                "sequence_length"
+            ],
         )
 
-    while completed_step < total_steps:
-        batch = next(train_iterator)
+        # REMOVE THIS LATER
+        expected_people = config["sequential"][
+            "persons_per_task"
+        ]
+        expected_multiplicity = config[
+            "sequential"
+        ].get("multiplicity", 5)
+        expected_documents = (
+            expected_people
+            * expected_multiplicity
+        )
+        if len(train_dataset) != expected_documents:
+            raise ValueError(
+                f"{task_id}: expected "
+                f"{expected_documents} biography documents, "
+                f"found {len(train_dataset)}."
+            )
 
-        # use accelerator's wrapper for gradient accumulation this handles optimizer
-        # and lr_scheduler steps at the right accumulation steps (they are synced, but to prevent multi GPU issues with 
-        # having multiple scheduler steps tied to multiple optimizer step, just detach it from this behavior and
-        # do not use accelerate wrapper on lr scheduler).
-        with accelerator.accumulate(model):
-            current_lr = lr_scheduler.get_last_lr()[0] # for logging
-            loss = model(**batch).loss # loss for current batch (if using gradient accumulation, this is not the correct loss for effective batch size)
-            accumulated_loss += loss.detach() # accelerator wrapper handles the loss scaling by accumulation steps, so we can just add them
-            accelerator.backward(loss)
 
-            if accelerator.sync_gradients:
-                grad_norm = accelerator.clip_grad_norm_(
-                    model.parameters(),
-                    max_norm=config["optim"]["clip_grad"],
+
+            
+        # Deterministic task-specific shuffling.
+        generator = torch.Generator()
+        generator.manual_seed(
+            config["seed"] + task_index
+        )
+
+        # Create the dataloader directly here in main().
+        train_dataloader = DataLoader(
+            train_dataset,
+            batch_size=config["train"]["batch_size"],
+            shuffle=True,
+            drop_last=False,
+            collate_fn=biography_collator,
+            num_workers=0,
+            generator=generator,
+        )
+
+        train_dataloader = accelerator.prepare(
+            train_dataloader
+        )
+
+        if accelerator.is_main_process:
+            print(
+                f"Starting {task_id}: "
+                f"{len(train_dataset)} biographies, "
+                f"{epochs_per_task} epoch(s)"
+            )
+
+        model.train()
+
+        for epoch_index in range(epochs_per_task):
+            epoch_examples_seen = 0
+            epoch_loss_sum = 0.0
+            epoch_batches = 0
+
+            # Reiterating over the dataloader produces another
+            # shuffled pass through the dataset.
+            for batch in train_dataloader:
+                epoch_examples_seen += (
+                    batch["input_ids"].shape[0]
                 )
 
-            optimizer.step()
-            optimizer.zero_grad(set_to_none=True)
+                with accelerator.accumulate(model):
+                    loss = model(**batch).loss
 
-        if not accelerator.sync_gradients:
-            continue
+                    accelerator.backward(loss)
 
-        completed_step += 1
-        lr_scheduler.step() # update lr
-        
-        loss_value = accelerator.reduce(
-            accumulated_loss / accelerator.gradient_accumulation_steps,
-            reduction="mean",
-        ).item()
-        
-        accumulated_loss.zero_() # reset on accumulated loss
+                    if accelerator.sync_gradients:
+                        grad_norm = (
+                            accelerator.clip_grad_norm_(
+                                model.parameters(),
+                                max_norm=config["optim"][
+                                    "clip_grad"
+                                ],
+                            )
+                        )
 
-        # logging
-        is_first_step = completed_step == 1
-        is_last_step = completed_step == total_steps
-        is_log_step = completed_step % log_every == 0
+                    optimizer.step()
+                    optimizer.zero_grad(set_to_none=True)
 
-        if is_first_step or is_last_step or is_log_step:
-            accelerator.log(
-                {
-                    "train/loss": loss_value,
-                    "train/learning_rate": current_lr,
-                    "train/grad_norm": grad_norm.item(),
-                },
-                step=completed_step,
+                epoch_loss_sum += (
+                    loss.detach().float().item()
+                )
+                epoch_batches += 1
+
+                if accelerator.sync_gradients:
+                    global_step += 1
+
+                    training_log_step = (
+                        global_step + task_index
+                    )
+
+                    accelerator.log(
+                        {
+                            "train/loss": (
+                                loss.detach().float().item()
+                            ),
+                            "train/grad_norm": (
+                                grad_norm.item()
+                            ),
+                            "train/task": task_index + 1,
+                            "train/epoch": epoch_index + 1,
+                            "train/optimizer_step": global_step,
+                        },
+                        step=training_log_step,
+                    )
+
+            mean_epoch_loss = (
+                epoch_loss_sum / epoch_batches
             )
 
             if accelerator.is_main_process:
-                print(f"step {completed_step:02d} | current_lr {current_lr:.3e} | loss {loss_value:.4f} | elapsed {time.time() - start:.2f}")
+                print(
+                    f"{task_id} | "
+                    f"epoch {epoch_index + 1}/"
+                    f"{epochs_per_task} | "
+                    f"examples {epoch_examples_seen} | "
+                    f"batches {epoch_batches} | "
+                    f"mean loss {mean_epoch_loss:.4f}"
+                )
 
-    # Sequential evaluation will be added after the
-    # task-based training loop is implemented.
+        # QA evaluation
+        task_qa_results, qa_metrics = (
+            evaluate_sequential_qa(
+                accelerator=accelerator,
+                model=model,
+                tokenizer=tokenizer,
+                config=config,
+                task_id=task_id,
+                task_index=task_index,
+                global_step=global_step,
+                experiment_dir=experiment_dir,
+            )
+        )
 
+        if accelerator.is_main_process:
+            introduced_task_ids = task_ids[
+                : task_index + 1
+            ]
 
+            if task_qa_results is None:
+                raise RuntimeError(
+                    "Main process did not receive "
+                    "QA evaluation results."
+                )
+
+            missing_cohorts = (
+                set(introduced_task_ids)
+                - set(task_qa_results)
+            )
+
+            if missing_cohorts:
+                raise RuntimeError(
+                    f"Missing QA results for cohorts: "
+                    f"{sorted(missing_cohorts)}"
+                )
+
+            for cohort_index, cohort_id in enumerate(
+                introduced_task_ids
+            ):
+                cohort_results = (
+                    task_qa_results[cohort_id]
+                )
+
+                native_matrix[
+                    task_index
+                ][cohort_index] = (
+                    extract_transfer_macro_accuracy(
+                        cohort_results,
+                        transfer_group="native",
+                    )
+                )
+
+                cross_lingual_matrix[
+                    task_index
+                ][cohort_index] = (
+                    extract_transfer_macro_accuracy(
+                        cohort_results,
+                        transfer_group="non_native",
+                    )
+                )
+
+            save_accuracy_matrices(
+                output_path=matrix_output_path,
+                config=config,
+                task_ids=task_ids,
+                completed_task_id=task_id,
+                native_matrix=native_matrix,
+                cross_lingual_matrix=cross_lingual_matrix,
+            )
+
+            native_curves = (
+                calculate_continual_curves(
+                    native_matrix,
+                    task_index,
+                )
+            )
+
+            cross_lingual_curves = (
+                calculate_continual_curves(
+                    cross_lingual_matrix,
+                    task_index,
+                )
+            )
+
+            # Assemble metrics for logging.
+            metrics = {
+                "sequential/task_index": (
+                    task_index + 1
+                ),
+
+                # All-seen accuracy: overall CL performance.
+                "sequential/native/all_seen": (
+                    native_curves["all_seen"]
+                ),
+                "sequential/cross_lingual/all_seen": (
+                    cross_lingual_curves[
+                        "all_seen"
+                    ]
+                ),
+
+                # Current-task accuracy: plasticity.
+                "sequential/native/current_task": (
+                    native_curves["current_task"]
+                ),
+                "sequential/cross_lingual/current_task": (
+                    cross_lingual_curves[
+                        "current_task"
+                    ]
+                ),
+
+                # Evolving accuracy matrices.
+                "sequential/native_accuracy_matrix": (
+                    matrix_to_wandb_table(
+                        native_matrix,
+                        task_ids,
+                        task_index
+                    )
+                ),
+                "sequential/cross_lingual_accuracy_matrix": (
+                    matrix_to_wandb_table(
+                        cross_lingual_matrix,
+                        task_ids,
+                        task_index
+                    )
+                ),
+            }
+
+            # Previous-task accuracy is undefined at T1.
+            if task_index > 0:
+                metrics[
+                    "sequential/native/previous_tasks"
+                ] = native_curves[
+                    "previous_tasks"
+                ]
+
+                metrics[
+                    "sequential/cross_lingual/"
+                    "previous_tasks"
+                ] = cross_lingual_curves[
+                    "previous_tasks"
+                ]
+
+            # Log to W&B through Accelerate,
+            # consistent with pretrain.py.
+            evaluation_log_step = (
+                global_step + task_index + 1
+            )
+
+            accelerator.log(
+                metrics,
+                step=evaluation_log_step,
+            )
+
+            print(
+                f"Updated accuracy matrices "
+                f"through {task_id}: "
+                f"{matrix_output_path}"
+            )
+
+    # save matrix
+    if accelerator.is_main_process:
+        completion_path = (
+            Path(experiment_dir)
+            / "pretrain"
+            / "sequential_qa"
+            / "completed.json"
+        )
+
+        with completion_path.open(
+            "w",
+            encoding="utf-8",
+        ) as file:
+            json.dump(
+                {
+                    "status": "completed",
+                    "completed_through": task_ids[-1],
+                    "num_tasks": num_tasks,
+                    "data_condition": config[
+                        "data_condition"
+                    ],
+                    "learning_rate": config[
+                        "optim"
+                    ]["lr"],
+                },
+                file,
+                indent=2,
+            )
 
     # explicitly close experiment trackers (wandb)
     accelerator.end_training()

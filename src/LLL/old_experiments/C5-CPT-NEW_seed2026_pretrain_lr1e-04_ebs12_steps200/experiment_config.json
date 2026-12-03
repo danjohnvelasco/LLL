@@ -1,0 +1,103 @@
+{
+  "data_condition": "C5-CPT-NEW",
+  "seed": 2026,
+  "output_root": "experiments",
+  "logging": {
+    "wandb": {
+      "project": "LLL"
+    },
+    "pretrain": {
+      "iteration_step_info_interval": 1
+    }
+  },
+  "tokenizer": "tokenizers/Meta-Llama-3-8B",
+  "attn_implementation": "kernels-community/flash-attn2",
+  "pretrain": {
+    "steps": 200,
+    "world_size": 1,
+    "pretrain_mode": "bio_only",
+    "qa_ratio": 0,
+    "model": {
+      "vocab_size": 128256,
+      "hidden_size": 768,
+      "intermediate_size": 2048,
+      "num_hidden_layers": 12,
+      "num_attention_heads": 12,
+      "num_key_value_heads": 12,
+      "max_position_embeddings": 512,
+      "tie_word_embeddings": false,
+      "initializer_range": 0.02,
+      "rms_norm_eps": 1e-05,
+      "rope_scaling": null,
+      "bos_token_id": 128000,
+      "eos_token_id": 128001
+    },
+    "optim": {
+      "lr": 0.0001,
+      "lr_warmup_steps": 50,
+      "lr_min_ratio": 0.1,
+      "weight_decay": 0.1,
+      "eps": 1e-06,
+      "gradient_accumulation_steps": 1,
+      "clip_grad": 1.0
+    },
+    "checkpoint": {
+      "directory": "experiments/C5-CPT-NEW_seed2026_pretrain_lr1e-04_ebs12_steps200/pretrain/checkpoints",
+      "max_interval_checkpoints": 3
+    },
+    "train": {
+      "train_path": "data_generation/new_biographies_multi5_permute_lang_en-tl_C1.jsonl",
+      "qa_train_path": "data_generation/persons_all_qa_train.jsonl",
+      "sequence_length": 512,
+      "batch_size": 12
+    },
+    "bio_evaluation": {
+      "validation_path": "data_generation/new_biographies_multi5_permute_lang_en-tl.jsonl",
+      "max_length": 512,
+      "batch_size": 12
+    },
+    "evaluation": {
+      "batch_size": 512,
+      "num_beams": 4,
+      "max_new_tokens": 10,
+      "evaluation_seed": 1999,
+      "validation_path": "data_generation/persons_all_qa_test.jsonl",
+      "validation_data_percentage": 100,
+      "cpt_new_person_qa_path": "data_generation/new_persons_all_qa_all.jsonl",
+      "cpt_new_person_qa_percentage": 100,
+      "cpt_old_person_qa_path": "data_generation/pretrain_data/persons_all_qa_test.jsonl",
+      "cpt_old_person_qa_percentage": 2
+    }
+  },
+  "sweep": {
+    "generated_config_dir": "generated_configs",
+    "learning_rates": [
+      1e-05,
+      3e-05,
+      0.0001
+    ],
+    "conditions": {
+      "C1": {
+        "init_checkpoint": "experiments/C1/pretrain/checkpoints/C1-step000080000",
+        "train_path": "data_generation/new_biographies_multi5_permute_lang_en-tl_C1.jsonl"
+      },
+      "C2": {
+        "init_checkpoint": "experiments/C2/pretrain/checkpoints/C2-step000080000",
+        "train_path": "data_generation/new_biographies_multi5_permute_lang_en-tl_C2.jsonl"
+      },
+      "C3": {
+        "init_checkpoint": "experiments/C3/pretrain/checkpoints/C3-step000080000",
+        "train_path": "data_generation/new_biographies_multi5_permute_lang_en-tl_C3.jsonl"
+      },
+      "C4": {
+        "init_checkpoint": "experiments/C4/pretrain/checkpoints/C4-step000080000",
+        "train_path": "data_generation/new_biographies_multi5_permute_lang_en-tl_C4.jsonl"
+      },
+      "C5": {
+        "init_checkpoint": "experiments/C5/pretrain/checkpoints/C5-step000080000",
+        "train_path": "data_generation/new_biographies_multi5_permute_lang_en-tl_C5.jsonl"
+      }
+    }
+  },
+  "name": "C5-CPT-NEW_seed2026_pretrain_lr1e-04_ebs12_steps200"
+}
